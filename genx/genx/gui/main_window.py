@@ -343,7 +343,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
         mb_file.Append(custom_ids.MenuId.SAVE_MODEL, "Save...\tCtrl+S", "Saves the current model")
         mb_file.Append(custom_ids.MenuId.SAVE_MODEL_AS, "Save As...", "Saves the active model with a new name")
         mb_file.AppendSeparator()
-        mb_file.Append(custom_ids.MenuId.MODEL_BATCH, "Batch dialog...", "Run sequencial refinements of many datasets")
+        mb_file.Append(custom_ids.MenuId.MODEL_BATCH, "Batch dialog...", "Run sequential refinements of many datasets")
         mb_file.AppendSeparator()
         mb_import = wx.Menu()
         mb_import.Append(custom_ids.MenuId.IMPORT_DATA, "Import Data...\tCtrl+D", "Import data to the active data set")
@@ -437,7 +437,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
         self.mb_checkables[custom_ids.MenuId.USE_TOGGLE_SHOW] = mb_view.Append(
             custom_ids.MenuId.USE_TOGGLE_SHOW,
             "Use Toggle Show",
-            "Set if the plotted data shold be toggled or selected by the mouse",
+            "Set if the plotted data should be toggled or selected by the mouse",
             wx.ITEM_CHECK,
         )
         mb_view.AppendSeparator()
@@ -470,7 +470,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
         mb_fit.Append(
             custom_ids.MenuId.EVAL_MODEL,
             "&Evaluate\tF5",
-            "Evaluate the Sim function twice and compre result to find inconsitancy",
+            "Evaluate the Sim function twice and compare result to find inconsistency",
         )
         self.mb_checkables[custom_ids.MenuId.TOGGLE_CUDA] = mb_fit.Append(
             custom_ids.MenuId.TOGGLE_CUDA, "Use CUDA", "Make use of Nvidia GPU computing with CUDA", wx.ITEM_CHECK
@@ -740,10 +740,12 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
     def OnInputPageChanged(self, evt):
         tpage, fpage = evt.GetSelection(), evt.GetOldSelection()
         # check for odd case, that either page does not exist anymore
-        if self.input_notebook.GetPageCount() >= max(tpage, fpage):
+        if max(tpage, fpage) >= self.input_notebook.GetPageCount() or fpage<0:
+            evt.Skip()
             return
         if fpage != tpage and self.input_notebook.GetPageText(fpage) == "Script":
             self.model_control.set_model_script(self.script_editor.GetText())
+            evt.Skip()
 
     def on_theme_selected(self, theme):
         app = wx.GetApp()
@@ -1020,7 +1022,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
 
     def Show(self, **kwargs):
         """
-        Overiding the default method since any resizing has to come AFTER
+        Overriding the default method since any resizing has to come AFTER
         the calls to Show
         """
         display_size = wx.DisplaySize()
@@ -1467,7 +1469,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
             wx.CallAfter(_post_sim_plot_event, self, self.model_control.get_model(), "Simulation")
             wx.CallAfter(self.plugin_control.OnSimulate, None)
             if not from_thread:
-                self.main_frame_statusbar.SetStatusText("Simulation Sucessful", 1)
+                self.main_frame_statusbar.SetStatusText("Simulation suxcessful", 1)
 
     def set_possible_parameters_in_grid(self):
         # Now we should find the parameters that we can use to
@@ -1619,7 +1621,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
             self,
             message="New from file",
             defaultFile="",
-            wildcard="Suppoerted types (*.ort/*.orb)|*.ort;*.orb",
+            wildcard="Supported types (*.ort/*.orb)|*.ort;*.orb",
             style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_CHANGE_DIR,
         )
         if dlg.ShowModal() == wx.ID_OK:
@@ -1713,7 +1715,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
     def eh_mb_export_orso(self, event):
         """
         Exports the data to one file per data set with a basename with
-        extention given by a save dialog.
+        extension given by a save dialog.
         """
         dlg = wx.FileDialog(
             self,
@@ -1917,7 +1919,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
 
     def eh_mb_fit_resume(self, event):
         """
-        Event handler to resume the fitting routine. No initilization.
+        Event handler to resume the fitting routine. No initialization.
         """
         with self.catch_error(action="fit_resume", step=f"resume fit"):
             self.model_control.ResumeFit()
@@ -2093,7 +2095,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
                     self, "The file %s already exists. Do you wish to overwrite it?" % filename, "Overwrite?"
                 )
             if result:
-                with self.catch_error(action="saveas", step=f"saveing file as {os.path.basename(fname)}"):
+                with self.catch_error(action="saveas", step=f"saving file as {os.path.basename(fname)}"):
                     if len(self.model_control.controller.model_store) > 0:
                         prog = wx.ProgressDialog("Saving...", f"Writing to file\n{fname}\n", maximum=100, parent=self)
 
@@ -2547,7 +2549,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
             self.main_frame_statusbar.SetStatusText("Replaces %d occurancies of  %s" % (i, event.GetFindString()), 1)
 
         else:
-            raise ValueError(f"Faulty event supplied in find and repalce functionallity: {event}")
+            raise ValueError(f"Faulty event supplied in find and replace functionality: {event}")
         # This will scroll the editor to the right position so we can see
         # the text
         self.script_editor.EnsureCaretVisible()
@@ -2676,11 +2678,21 @@ class GenxApp(wx.App):
             pass
 
     def WriteSplash(self, text, progress=0.0):
-        image = self.splash.GetBitmap()
-        self._draw_bmp(image, text, progress=progress)
-        self.splash.Refresh()
-        self.splash.Update()
-        wx.YieldIfNeeded()
+        try:
+            image = self.splash.GetBitmap()
+            self._draw_bmp(image, text, progress=progress)
+            self.splash.Refresh()
+            self.splash.Update()
+            wx.YieldIfNeeded()
+        except RuntimeError:
+            debug(f"Failed to write message to Splash:\n   {text}", exc_info=True)
+
+    def _safe_destroy_splash(self):
+        try:
+            self.splash.Destroy()
+        except RuntimeError:
+            pass
+        self.splash = None
 
     @staticmethod
     def _draw_bmp(bmp, txt, progress=0.0):
@@ -2736,7 +2748,7 @@ class GenxApp(wx.App):
 
         debug("entering init phase")
 
-        self.WriteSplash("initializeing main window...", progress=0.15)
+        self.WriteSplash("initializing main window...", progress=0.15)
         main_frame = GenxMainWindow(self, dpi_overwrite=self.dpi_overwrite)
         self.SetTopWindow(main_frame)
         main_frame.SetMinSize(wx.Size(600, 400))
@@ -2780,7 +2792,7 @@ class GenxApp(wx.App):
 
         if self.open_file is None:
             if first_init and main_frame.wstartup.show_profiles:
-                self.splash.Destroy()
+                self._safe_destroy_splash()
                 main_frame.startup_dialog(config_path)
                 self.WriteSplash = lambda *args, **kwargs: None
         else:
@@ -2793,7 +2805,7 @@ class GenxApp(wx.App):
                 wx.CallAfter(main_frame.open_model, self.open_file)
             wx.CallAfter(self.WriteSplash, "display main window...", progress=0.9)
             wx.CallAfter(main_frame.Show)
-            wx.CallAfter(self.splash.Destroy)
+            wx.CallAfter(self._safe_destroy_splash)
             return 1
 
         debug("init complete")
@@ -2805,7 +2817,7 @@ class GenxApp(wx.App):
             wx.CallAfter(self.WriteSplash, "checking for update...", progress=0.95)
             wx.CallAfter(main_frame.check_for_update)
         if not (first_init and main_frame.wstartup.show_profiles):
-            wx.CallAfter(self.splash.Destroy)
+            wx.CallAfter(self._safe_destroy_splash)
         wx.CallLater(100, main_frame.model_control.SetModelSaved)
         return 1
 
@@ -2943,7 +2955,7 @@ class StartUpConfigDialog(wx.Dialog):
 class GenericModelEvent(wx.CommandEvent):
     """
     Event class for a new model - for updating
-    of the paramters, plots and script.
+    of the parameters, plots and script.
     """
 
     def __init__(self, evt_type, evt_id, model):

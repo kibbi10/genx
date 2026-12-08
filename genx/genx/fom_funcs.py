@@ -8,7 +8,7 @@ In the following, the merged data set consisting of all data sets
 that are marked for use is denoted as <var>Y</var> and the corresponding
 simulation is denoted as <var>S</var>. A single element of these arrays
 is indicated by a subscript <var>i</var>. In the same manner, the
-independent variable (denoted as <var>x</var> in the data strucure) is called
+independent variable (denoted as <var>x</var> in the data structure) is called
 <var>X</var>. The error array is denoted <var>E</var>. Finally the total number
 of data points is given by <var>N</var> and <var>p</p> is the number of free parameters
 in the fit.<br>
@@ -95,7 +95,7 @@ The logarithmic R2 factor is a modification of the crystallographic R2 factor, c
 
 
 <h4>sintth4</h4>
-Gives the average of the absolute differences scaled with a sin(2&theta;)<sup>4</sup> term (2&theta; = tth). For reflectivity data, this will divide away the Fresnel reflectivity. <br>
+Gives the average of the absolute differences scaled with a sin(2&theta/2;)<sup>4</sup> term (2&theta; = tth). For reflectivity data, this will divide away the Fresnel reflectivity. For historical reasons the function name suggests tth not th scaling.<br>
 <br><huge>
     FOM<sub>sintth4</sub> = 1/(N-p) &times;
     &#8721;<sub><var>i</var></sub>
@@ -190,7 +190,7 @@ except:
 
 
 # ==============================================================================
-# BEGIN FOM function defintions
+# BEGIN FOM function definitions
 def _div_dof(func):
     # decorator to set function attribute
     func.__div_dof__ = True

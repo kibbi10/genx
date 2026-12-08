@@ -29,7 +29,7 @@ a = Analysis([str(spec_dir / 'scripts/genx_mac')],
                     (str(spec_dir / 'mac_build/orso.icns'), '.')],
              hiddenimports= genx_modules+[
                  'numpy', 'pymysql', 'numba', 'requests', 'platformdirs', 'logging.handlers',
-		 'wx','wx.grid', 'bumps.dream.util',
+                 'wx', 'wx.grid', 'bumps.dream.util',
                  'scipy._lib.array_api_compat.numpy.fft', 'scipy.special._special_ufuncs',
                  'scipy.special.cython_special', 'xml.dom.minidom',
                  'vtk', 'vtkmodules', 'vtkmodules.all', 'vtkmodules.util.colors',

@@ -40,7 +40,7 @@ So what does all this mean? Here is a short explanations
 * :dens:
     The density of formula units in units per Angstroms. Note the units!
 * :magn_ang:
-    The angle of the magnetic moment in degres. 0 degrees correspond to a moment collinear with the neutron spin.
+    The angle of the magnetic moment in degrees. 0 degrees correspond to a moment collinear with the neutron spin.
     (Only used in *neutron pol spin flip* calculations.)
 * :magn:
     The magnetic moment per formula unit (same formula unit as *b* and *dens* refer to)
@@ -90,6 +90,11 @@ for the parameters.
 
 Click on the simulate button again and have look at some Kiessig fringes.
 
+.. note::
+  GenX uses the historic value of :math:`D_m = \frac{|\gamma_n| r_e}{2\mu_B} = 2.853 x 10^{-12} \frac{m}{A\cdot Å^2}` to convert magnetization to
+  magnetic SLD. This is according to convention used in the field and other software like SasView. The latest
+  value would be :math:`2.9064236  x 10^{-12}`.
+
 Polarized Neutron Reflectivity
 ==============================
 Lets start the polarized neutron reflectivity by turning the polarization on in the calculations. Go to the
@@ -123,7 +128,7 @@ we import the calculations from Data 0. Click on the choice box at the top right
 calculations are imported. Click on Ok.
 
 Next, choose different plot colors for the second dataset by clicking the *Plot settings* button in the data
-toolbar and choose differnt options for the simulation (here we chose green with 4px data points).
+toolbar and choose different options for the simulation (here we chose green with 4px data points).
 Perhaps the names are not so exciting, Data 0 and Data 1. They can be renamed by a slow double click on the
 name in data tab. Perhaps *spin-up* and *spin-down* is more appropriate.
 
