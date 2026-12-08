@@ -2,7 +2,8 @@
 Help class for the Reflectivity plugin to analyze and change the script.
 """
 
-import re, pdb
+import ast
+import re
 
 from genx.models.lib.refl_base import ReflBase
 
@@ -231,7 +232,7 @@ class SampleHandler:
         )
         if len(sample_string_pars) != 0:
             rest_sample_rep += sample_string_pars + ", "
-        rest_sample_rep += "Ambient = Amb, Substrate = Sub)\n"
+        rest_sample_rep += f"Ambient = {self.names[0]}, Substrate = {self.names[-1]})\n"
         if stack_strings != [""]:
             stack_strings.reverse()
             for item in stack_strings[1:]:
@@ -292,7 +293,7 @@ class SampleHandler:
         sample_string_pars = self.sample.__repr__().split(":")[1].split("\n")[0].lstrip()
         if len(sample_string_pars) != 0:
             sample_string_pars += ", "
-        rest_sample_rep += sample_string_pars + "Ambient = Amb, Substrate = Sub)\n"
+        rest_sample_rep += sample_string_pars + f"Ambient = {self.names[0]}, Substrate = {self.names[-1]})\n"
         if stack_strings != [""]:
             # Added 20080831 MB bugfix
             stack_strings.reverse()
@@ -758,25 +759,38 @@ class SampleBuilder:
         return data_names, insts, sim_args, sim_exp, sim_funcs
 
     def find_layers_stacks(self, sample_text):
-        re_layer = re.compile(r"([A-Za-z]\w*)\s*=\s*model\.Layer\s*\((.*)\)\n")
-        re_stack = re.compile(r"([A-Za-z]\w*)\s*=\s*model\.Stack\s*\(\s*Layers=\[(.*)\].*\n")
-        layers = re_layer.findall(sample_text)
-        layer_names = [t[0] for t in layers]
-        stacks = re_stack.findall(sample_text)
+        namespace = vars(self.GetModel().script_module)
+        sample = namespace["sample"]
+        names_by_id = {}
+        layer_parameters = {}
+        for statement in ast.parse(sample_text).body:
+            if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+                continue
+            constructor = statement.value.func
+            if not isinstance(constructor, ast.Attribute) or constructor.attr not in ("Layer", "Stack"):
+                continue
+            for target in statement.targets:
+                if isinstance(target, ast.Name):
+                    names_by_id[id(namespace[target.id])] = target.id
+                    if constructor.attr == "Layer":
+                        layer_parameters[target.id] = {
+                            keyword.arg: ast.get_source_segment(sample_text, keyword.value)
+                            for keyword in statement.value.keywords
+                            if keyword.arg is not None
+                        }
 
-        all_names = [layer_names.pop(0)]
-        for stack in stacks:
-            all_names.append(stack[0])
-            first_name = stack[1].split(",")[0].strip()
-            # check so stack is non-empty
-            if first_name != "":
-                # Find all items above the first name in the stack
-                while layer_names[0] != first_name:
-                    all_names.append(layer_names.pop(0))
-                all_names.append(layer_names.pop(0))
-        all_names += layer_names
-
-        return all_names, layers, stacks
+        # The editor displays the sample from ambient to substrate.
+        # SimpleReflectivity can declare its layers and stacks in a different order.
+        components = [sample.Ambient]
+        for stack in reversed(sample.Stacks):
+            components.append(stack)
+            components.extend(reversed(stack.Layers))
+        components.append(sample.Substrate)
+        try:
+            names = [names_by_id[id(component)] for component in components]
+        except KeyError:
+            raise ValueError("The sample section must define a named variable for each layer and stack.") from None
+        return names, layer_parameters
 
     def find_sample_section(self):
         # Get the current script and split the lines into list items

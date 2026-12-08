@@ -736,6 +736,8 @@ class SamplePanel(wx.Panel):
                 new_instrument = True
             inst = self.instruments[inst_name] # the original instrument object
             for name, value_info in inst._parameter_info().items():
+                if editable.get(inst_name, {}).get(name) == 3:
+                    continue
                 if not states[inst_name][name]:
                     # If the value is not in the grid, do the update
                     orig_type = value_info.type
@@ -813,7 +815,8 @@ class SamplePanel(wx.Panel):
         validators = {}
         vals = {}
         editable = {}
-        grid_parameters = self.plugin.GetModel().get_parameters()
+        model = self.plugin.GetModel()
+        grid_parameters = model.get_parameters()
         pars = []
         groups = []
         units = []
@@ -826,7 +829,7 @@ class SamplePanel(wx.Panel):
             units = getattr(inst, "Units", [])
             for name, value_info in inst._parameter_info().items():
                 val = getattr(self.instruments[inst_name], name)
-                val, validator = self.get_validator(val, value_info)
+                val, validator = self.get_validator(val, value_info, eval_func=model.eval_in_model)
                 model_inst_params.append(name)
                 vals[inst_name][name] = val
                 validators[name] = validator

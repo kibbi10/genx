@@ -1073,7 +1073,7 @@ class FitSelectorCombo(wx.ComboCtrl):
         font = self.GetFont()
 
         if self.state == 0:
-            self.SetForegroundColour(wx.BLACK)
+            self.SetForegroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOWTEXT))
             font.SetWeight(wx.FONTWEIGHT_NORMAL)
         elif self.state == 1:
             self.SetForegroundColour(self.fit_bkg_color)

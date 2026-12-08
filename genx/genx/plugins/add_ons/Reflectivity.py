@@ -59,6 +59,7 @@ from genx.core.custom_logging import iprint
 from genx.exceptions import GenxError
 from genx.gui.custom_events import EVT_UPDATE_SCRIPT
 from genx.model import Model
+from genx.models.lib.refl_base import ReflBase
 
 from .. import add_on_framework as framework
 from .help_modules.custom_dialog import *
@@ -550,21 +551,17 @@ class Plugin(framework.Template, SampleBuilder, wx.EvtHandler):
             self.StatusMessage("ERROR No sample section in script")
             return
 
-        all_names, layers, stacks = self.find_layers_stacks(sample_text)
+        all_names, layer_parameters = self.find_layers_stacks(sample_text)
 
-        if len(layers) == 0:
-            self.ShowErrorDialog("Could not find any Layers in the" + " model script. Check the script.")
-            self.StatusMessage("ERROR No Layers in script")
-            return
-
-        # Now its time to set all the parameters so that we have the strings
-        # instead of the evaluated value - looks better
-        for lay in layers:
-            for par in lay[1].split(","):
-                vars = par.split("=")
-                exec(
-                    '%s.%s = "%s"' % (lay[0], vars[0].strip(), vars[1].strip()), self.GetModel().script_module.__dict__
-                )
+        # Keep the original layer expressions visible in the sample editor.
+        script_module = self.GetModel().script_module
+        for name, parameters in layer_parameters.items():
+            layer = getattr(script_module, name)
+            if isinstance(layer, ReflBase):
+                layer._ca.update(parameters)
+            else:
+                for parameter, expression in parameters.items():
+                    setattr(layer, parameter, expression)
         try:
             data_names, insts, sim_args, sim_exp, sim_funcs = self.find_sim_function_parameters()
         except LookupError:
