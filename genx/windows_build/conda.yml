@@ -4,7 +4,7 @@ channels:
 dependencies:
   - python=3.12
   - pip
-  - wxpython
+  - pyside6
   - matplotlib
   - platformdirs
   - h5py

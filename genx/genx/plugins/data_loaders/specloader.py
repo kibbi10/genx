@@ -1,16 +1,10 @@
 import numpy as np
-import wx
-import wx.adv
-import wx.lib.filebrowsebutton as filebrowse
 
 from genx.core.custom_logging import iprint
 
 from ..data_loader_framework import Template
-from ..utils import ShowErrorDialog, ShowWarningDialog
+from ..utils import ShowErrorDialog
 from .help_modules import spec
-
-_maxWidth = 450
-
 
 class Plugin(Template):
     def __init__(self, parent):
@@ -18,36 +12,64 @@ class Plugin(Template):
         self.specfile = None
         self.specfile_name = None
         self.scan = None
-        # self.dataset = data.DataSet()
-        self.datalist = self.data
 
-    def LoadDataFile(self, selected_items, data_id=0):
-        """Called when GenX wants to load data"""
+    def LoadData(self, dataset, filename, data_id=0):
+        from PySide6.QtWidgets import QInputDialog
 
-        if len(selected_items) == 0:
-            ShowWarningDialog(self.parent, "Please select a data set before trying to load a spec file.")
-            return False
-        old_data = self.datalist[selected_items[0]].copy()
-        self.dataset = self.datalist[selected_items[0]]
-        wizard = wx.adv.Wizard(self.parent, -1, "Load Spec File", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        # page1 = TitledPage(wizard, "Page1")
-        page1 = LoadSpecScanPage(wizard, self, default_filename=self.specfile_name)
-        page2 = SelectCountersPage(wizard, self)
-        page3 = CustomManipulationPage(wizard, self)
-        page4 = SetNamePage(wizard, self)
+        from ...gui.qt_settings import edit_values
 
-        wx.adv.WizardPageSimple.Chain(page1, page2)
-        wx.adv.WizardPageSimple.Chain(page2, page3)
-        wx.adv.WizardPageSimple.Chain(page3, page4)
+        entries = self.load_specfile(filename)
+        if not entries:
+            raise ValueError("The SPEC file has no scans.")
+        selected, accepted = QInputDialog.getItem(self.parent, "SPEC Scan", "Scan", entries, editable=False)
+        if not accepted:
+            return
+        key = sorted(self.specfile.findex)[entries.index(selected)]
+        self.dataset = dataset
+        self.load_scans([key])
+        choices = list(self.get_data_choices())
+        if not choices:
+            return
+        detector = "Detector" if "Detector" in choices else choices[0]
+        monitor = "Monitor" if "Monitor" in choices else "None"
+        optional = ["None", *choices]
+        fields = {
+            "x": (choices[0], {"label": "X counter", "selection": choices}),
+            "detector": (detector, {"selection": choices}),
+            "monitor": (monitor, {"selection": optional}),
+            "error": ("None", {"selection": optional}),
+            "automerge": (False, {"label": "Auto merge data"}),
+        }
+        counters = edit_values(self.parent, "SPEC Counters", fields)
+        if counters is None:
+            return
+        self.update_data_cols(
+            [counters[name] for name in ("x", "detector", "monitor", "error")],
+            counters["automerge"],
+        )
+        commands = {
+            "name": (dataset.name, {"label": "Dataset name"}),
+            "x": ("x", {}),
+            "y": ("det" if self.mon_val == "None" else "det/mon", {}),
+            "e": (self.default_error_command(), {"label": "Error"}),
+        }
+        while True:
+            values = edit_values(self.parent, "SPEC Data Commands", commands)
+            if values is None:
+                dataset.x_raw = np.array([])
+                return
+            name = values.pop("name")
+            if self.set_commands(values):
+                dataset.name = name
+                return
+            commands.update({key: (value, commands[key][1]) for key, value in values.items()})
 
-        wizard.FitToPage(page1)
-        # print dir(wizard)
-        # print 'data: ', self.datalist[0].x
-        if wizard.RunWizard(page1):
-            return True
-        else:
-            self.datalist[selected_items[0]].safe_copy(old_data)
-            return False
+    def default_error_command(self):
+        if self.error_val != "None":
+            return "e"
+        if self.mon_val == "None":
+            return "sqrt(det)"
+        return "sqrt(1.0/det + 1.0/mon)*det/mon"
 
     def load_specfile(self, filename):
         self.specfile = spec.SpecDataFile(filename)
@@ -132,9 +154,6 @@ class Plugin(Template):
         # if self.error_val != 'None' and self.error_val != '':
         #    self.dataset.error_raw = self.scan.values[self.error_val]
 
-    def get_dataset_names(self):
-        return [d.name for d in self.datalist]
-
     def set_commands(self, commands):
         """Sets the data commands if valid to commands"""
         result = self.dataset.try_commands(commands)
@@ -144,316 +163,6 @@ class Plugin(Template):
         self.dataset.set_commands(commands)
         self.dataset.run_command()
         return True
-
-
-class TitledPage(wx.adv.WizardPageSimple):
-    def __init__(self, parent, title, plugin):
-        wx.adv.WizardPageSimple.__init__(self, parent)
-        self.sizer = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.sizer)
-        titleText = wx.StaticText(self, -1, title)
-        titleText.SetFont(wx.Font(18, wx.SWISS, wx.NORMAL, wx.BOLD))
-        self.sizer.Add(titleText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.sizer.Add(wx.StaticLine(self, -1), 0, wx.EXPAND | wx.ALL, 5)
-
-
-class LoadSpecScanPage(wx.adv.WizardPageSimple):
-
-    def __init__(self, parent, plugin, default_filename=None):
-        self.plugin = plugin
-
-        title = "Load scan"
-        wx.adv.WizardPageSimple.__init__(self, parent)
-        self.sizer = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.sizer)
-        titleText = wx.StaticText(self, -1, title)
-        titleText.SetFont(wx.Font(18, wx.SWISS, wx.NORMAL, wx.BOLD))
-        self.sizer.Add(titleText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.sizer.Add(wx.StaticLine(self, -1), 0, wx.EXPAND | wx.ALL, 5)
-
-        self.filebrowser = filebrowse.FileBrowseButton(
-            self, -1, startDirectory=".", size=(450, -1), changeCallback=self.filebrowser_callback, fileMode=wx.FD_OPEN
-        )
-        self.filebrowser.textControl.Disable()
-        self.sizer.Add(self.filebrowser, 0, wx.EXPAND | wx.ALL, 10)
-        chooserText = wx.StaticText(self, -1, "Select the scans to load")
-        self.sizer.Add(chooserText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.scanchooser = wx.CheckListBox(self, -1)
-        self.sizer.Add(self.scanchooser, 1, wx.EXPAND | wx.ALL, 2)
-
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGING, self.OnWizPageChanging)
-        self.scanchooser.Bind(wx.EVT_CHECKLISTBOX, self.OnScanSelected)
-
-        self.SetControlEnable(wx.ID_FORWARD, False)
-
-        # Load the default spec file -  if exists
-        if default_filename:
-            self.filebrowser.SetValue(default_filename)
-            self.load_file(default_filename)
-
-    def SetControlEnable(self, id, state):
-        """Sets the control enable of window for parent to state. Use wx.ID_FORWARD or
-        wx.ID_BACKWARD for the beck forward buttons.
-        """
-        win = self.Parent.FindWindowById(id)
-        if win:
-            win.Enable(state)
-        else:
-            raise Exception("Can not find window %s" % (id,))
-
-    def OnScanSelected(self, evt):
-        """A scan has been seelcted"""
-        # check so at least one scan is selected
-        if len(self.scanchooser.GetCheckedItems()) > 0:
-            self.SetControlEnable(wx.ID_FORWARD, True)
-        else:
-            self.SetControlEnable(wx.ID_FORWARD, False)
-
-    def OnWizPageChanging(self, evt):
-        # Check if we are moving forward
-        if evt.GetDirection():
-            scan_numbers = self.extract_scan_numbers()
-            if self.plugin.specfile:
-                try:
-                    self.plugin.load_scans(scan_numbers)
-                except Exception as e:
-                    ShowErrorDialog(
-                        self.Parent,
-                        "Could not load the selected scan"
-                        " - The scan might be corrupt.\n"
-                        "Please choose another.\n"
-                        "Python error: " + e.__str__(),
-                    )
-                    # print e.__str__()
-                    evt.Veto()
-
-    def extract_scan_numbers(self):
-        """Extract the scan numbers from the Checklistbox"""
-        scan_numbers = self.scanchooser.CheckedStrings
-        # Extract the numbers from the strings
-        scan_numbers = [int(ss.split(" ")[0]) for ss in scan_numbers]
-        return scan_numbers
-
-    def load_file(self, filename):
-        self.scanchooser.Set(self.plugin.load_specfile(filename))
-        # self.SetControlEnable(wx.ID_FORWARD, True)
-        # print filename
-
-    def filebrowser_callback(self, evt):
-        filename = evt.GetString()
-        self.load_file(filename)
-
-
-class SelectCountersPage(wx.adv.WizardPageSimple):
-    def __init__(self, parent, plugin):
-        wx.adv.WizardPageSimple.__init__(self, parent)
-        self.plugin = plugin
-        self.sizer = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.sizer)
-        title = "Select Counters/Motors"
-        titleText = wx.StaticText(self, -1, title)
-        titleText.SetFont(wx.Font(18, wx.SWISS, wx.NORMAL, wx.BOLD))
-        self.sizer.Add(titleText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.sizer.Add(wx.StaticLine(self, -1), 0, wx.EXPAND | wx.ALL, 5)
-
-        self.choiceSizer = wx.FlexGridSizer(rows=4, cols=2, vgap=10, hgap=10)
-        self.choiceSizer.Add(wx.StaticText(self, -1, "X value"), 0, wx.EXPAND | wx.ALL, 5)
-        self.xChoice = wx.Choice(self, -1, (-1, -1), choices=[])
-        self.choiceSizer.Add(self.xChoice, 0, wx.EXPAND | wx.ALL, 5)
-        self.choiceSizer.Add(wx.StaticText(self, -1, "Det. value"), 0, wx.EXPAND | wx.ALL, 5)
-        self.detChoice = wx.Choice(self, -1, (-1, -1), choices=[])
-        self.choiceSizer.Add(self.detChoice, 0, wx.EXPAND | wx.ALL, 5)
-        self.choiceSizer.Add(wx.StaticText(self, -1, "Mon. value"), 0, wx.EXPAND | wx.ALL, 5)
-        self.monChoice = wx.Choice(self, -1, (-1, -1), choices=[])
-        self.choiceSizer.Add(self.monChoice, 0, wx.EXPAND | wx.ALL, 5)
-        self.choiceSizer.Add(wx.StaticText(self, -1, "Error value"), 0, wx.EXPAND | wx.ALL, 5)
-        self.errorChoice = wx.Choice(self, -1, (-1, -1), choices=[])
-        self.choiceSizer.Add(self.errorChoice, 0, wx.EXPAND | wx.ALL, 5)
-        self.sizer.Add(self.choiceSizer, 0, wx.ALIGN_CENTRE | wx.ALL)
-        self.automergeCheckBox = wx.CheckBox(self, -1, "Auto merge data")
-        self.automergeSizer = wx.FlexGridSizer(rows=1, cols=1, vgap=10, hgap=10)
-        self.automergeSizer.Add(self.automergeCheckBox, 0, wx.EXPAND | wx.ALL, 5)
-        self.sizer.Add(self.automergeSizer, 0, wx.ALIGN_CENTRE | wx.ALL)
-
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGED, self.OnWizPageChanged)
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGING, self.OnWizPageChanging)
-
-    def OnWizPageChanged(self, evt):
-        # Check if we are moving forward
-        # print 'In wiz page changing ', evt.GetDirection()
-        if evt.GetDirection():
-            choices = self.plugin.get_data_choices()
-            self.update_counters(choices)
-
-    def OnWizPageChanging(self, evt):
-        if evt.GetDirection():
-            self.plugin.update_data_cols(self.get_selected(), self.automergeCheckBox.IsChecked())
-
-    def update_counters(self, mot_count):
-        self.xChoice.SetItems(mot_count)
-        if len(mot_count) > 0:
-            self.xChoice.SetSelection(0)
-        self.detChoice.SetItems(mot_count)
-        try:
-            self.detChoice.SetSelection(mot_count.index("Detector"))
-        except:
-            self.detChoice.SetSelection(0)
-        self.monChoice.SetItems(["None"] + mot_count)
-        try:
-            self.monChoice.SetSelection(mot_count.index("Monitor") + 1)
-        except:
-            self.monChoice.SetSelection(0)
-        self.errorChoice.SetItems(["None"] + mot_count)
-        self.errorChoice.SetSelection(0)
-
-    def get_selected(self):
-        data = (
-            self.xChoice.GetStringSelection(),
-            self.detChoice.GetStringSelection(),
-            self.monChoice.GetStringSelection(),
-            self.errorChoice.GetStringSelection(),
-        )
-        return data
-
-
-class CustomManipulationPage(wx.adv.WizardPageSimple):
-    def __init__(self, parent, plugin, data_sets=None):
-        wx.adv.WizardPageSimple.__init__(self, parent)
-        if data_sets is None:
-            data_sets = []
-        self.plugin = plugin
-        self.sizer = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.sizer)
-        title = "Custom Manipulation"
-        titleText = wx.StaticText(self, -1, title)
-        titleText.SetFont(wx.Font(18, wx.SWISS, wx.NORMAL, wx.BOLD))
-        self.sizer.Add(titleText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.sizer.Add(wx.StaticLine(self, -1), 0, wx.EXPAND | wx.ALL, 5)
-        help_text = (
-            "By changing the expressions in the boxes below you can "
-            + "manipulate your data with expressions written in Python.\n"
-            + "These transforms can be changed later from the data calculations"
-            + "dialog."
-        )
-        helpText = wx.StaticText(self, -1, help_text)
-        helpText.Wrap(_maxWidth)
-        self.sizer.Add(helpText, 0, wx.ALIGN_CENTRE | wx.ALL, 10)
-        self.manipSizer = wx.FlexGridSizer(rows=4, cols=2, vgap=10, hgap=10)
-        self.manipSizer.Add(wx.StaticText(self, -1, "x = "), 0, wx.EXPAND | wx.ALL, 5)
-        self.xCtrl = wx.TextCtrl(self, -1, value="x")
-        self.manipSizer.Add(self.xCtrl, 0, wx.EXPAND | wx.ALL, 5)
-
-        self.manipSizer.Add(wx.StaticText(self, -1, "y = "), 0, wx.EXPAND | wx.ALL, 5)
-        self.yCtrl = wx.TextCtrl(self, -1, value="det")
-        self.manipSizer.Add(self.yCtrl, 0, wx.EXPAND | wx.ALL, 5)
-
-        self.manipSizer.Add(wx.StaticText(self, -1, "Error = "), 0, wx.EXPAND | wx.ALL, 5)
-        self.errorCtrl = wx.TextCtrl(self, -1, value="0*x")
-        self.manipSizer.Add(self.errorCtrl, 0, wx.EXPAND | wx.ALL, 5)
-        self.sizer.Add(self.manipSizer, 0, wx.ALIGN_CENTRE | wx.ALL)
-
-        help_text = "Import the settings from data set: "
-        helpText = wx.StaticText(self, -1, help_text)
-        helpText.Wrap(_maxWidth)
-        self.sizer.Add(helpText, 0, wx.ALIGN_CENTRE | wx.ALL, 10)
-        self.importChoice = wx.Choice(self, -1, (-1, 50), choices=data_sets)
-        self.sizer.Add(self.importChoice, 0, wx.ALIGN_CENTRE | wx.ALL, 10)
-        self.Bind(wx.EVT_CHOICE, self.EvtImport, self.importChoice)
-
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGED, self.OnWizPageChanged)
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGING, self.OnWizPageChanging)
-
-    def OnWizPageChanged(self, evt):
-        """Event handler for entering this page"""
-        manip_string = ["x", "det"]
-        if self.plugin.mon_val != "None":
-            manip_string.append("mon")
-        else:
-            manip_string.append("None")
-        if self.plugin.error_val != "None":
-            manip_string.append("e")
-        else:
-            manip_string.append("None")
-
-        self.set_manip(manip_string)
-        self.importChoice.SetItems(self.plugin.get_dataset_names())
-
-    def OnWizPageChanging(self, evt):
-        """Event Handler for leaving this page"""
-        commands = {
-            "x": self.xCtrl.GetValue(),
-            "y": self.yCtrl.GetValue(),
-            "e": self.errorCtrl.GetValue(),
-        }
-        if not self.plugin.set_commands(commands):
-            evt.Veto()
-
-    def EvtImport(self, evt):
-        """On the event to import manipulations from another data set"""
-        item = self.importChoice.GetSelection()
-        com = self.plugin.datalist[item].get_commands()
-        # self.set_manip((com['x'], com['y'], com['e']))
-        self.xCtrl.ChangeValue(com["x"])
-        self.yCtrl.ChangeValue(com["y"])
-        self.errorCtrl.ChangeValue(com["e"])
-
-    def set_manip(self, choices):
-        """Sets the manipulations to default values as given by
-        the choices in the form (x, det, mon, error)
-        """
-        iprint(choices)
-        self.xCtrl.ChangeValue(choices[0])
-        if choices[2] == "None":
-            self.yCtrl.ChangeValue(choices[1])
-            if choices[3] == "None":
-                self.errorCtrl.ChangeValue("sqrt(%s)" % (choices[1],))
-            else:
-                self.errorCtrl.ChangeValue(choices[3])
-        else:
-            self.yCtrl.ChangeValue("%s/%s" % (choices[1], choices[2]))
-            if choices[3] == "None":
-                self.errorCtrl.ChangeValue(
-                    "sqrt(1.0/%s + 1.0/%s)*%s/%s" % (choices[1], choices[2], choices[1], choices[2])
-                )
-            else:
-                self.errorCtrl.ChangeValue(choices[3])
-
-
-class SetNamePage(wx.adv.WizardPageSimple):
-
-    def __init__(self, parent, plugin, data_sets=None):
-        wx.adv.WizardPageSimple.__init__(self, parent)
-        if data_sets is None:
-            data_sets = []
-        self.plugin = plugin
-        self.sizer = wx.BoxSizer(wx.VERTICAL)
-        self.SetSizer(self.sizer)
-        title = "Name"
-        titleText = wx.StaticText(self, -1, title)
-        titleText.SetFont(wx.Font(18, wx.SWISS, wx.NORMAL, wx.BOLD))
-        self.sizer.Add(titleText, 0, wx.ALIGN_CENTRE | wx.ALL, 5)
-        self.sizer.Add(wx.StaticLine(self, -1), 0, wx.EXPAND | wx.ALL, 5)
-        help_text = (
-            "Set the name of the data set as it will appear in GenX."
-            "The name can be changed later by a slow double click on the name "
-            "in the data panel."
-        )
-        helpText = wx.StaticText(self, -1, help_text)
-        helpText.Wrap(_maxWidth)
-        self.sizer.Add(helpText, 0, wx.ALIGN_CENTRE | wx.ALL, 10)
-
-        self.manipSizer = wx.FlexGridSizer(rows=1, cols=2, vgap=10, hgap=10)
-        self.manipSizer.Add(wx.StaticText(self, -1, "Name: "), 0, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL | wx.ALL, 10)
-        self.xCtrl = wx.TextCtrl(self, -1, value="Name")
-        self.manipSizer.Add(self.xCtrl, 0, wx.EXPAND | wx.ALL, 10)
-        self.sizer.Add(self.manipSizer, 0, wx.EXPAND | wx.ALL)
-
-        self.Bind(wx.adv.EVT_WIZARD_PAGE_CHANGING, self.OnWizPageChanging)
-
-    def OnWizPageChanging(self, evt):
-        """Event Handler for leaving this page"""
-
-        self.plugin.dataset.name = self.xCtrl.GetValue()
 
 
 def automerge(xval, yvals, rel_cond=100.0):
@@ -483,27 +192,3 @@ def automerge(xval, yvals, rel_cond=100.0):
             inew += 1
 
     return xnew, ynew
-
-
-if __name__ == "__main__":
-    app = wx.SimpleApp()
-    plugin = Plugin(-1)
-    wizard = wx.adv.Wizard(None, -1, "Simple Wizard", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    # page1 = TitledPage(wizard, "Page1")
-    page2 = LoadSpecScanPage(wizard, plugin)
-    page3 = SelectCountersPage(wizard, plugin)
-    page4 = CustomManipulationPage(wizard, plugin)
-    page5 = SetNamePage(wizard, plugin)
-
-    # page1.sizer.Add(wx.StaticText(page1, -1, "Testing the wizard"))
-    # page4.sizer.Add(wx.StaticText(page4, -1, "This is the last page"))
-
-    # wx.adv.WizardPageSimple_Chain(page1, page2)
-    wx.adv.WizardPageSimple_Chain(page2, page3)
-    wx.adv.WizardPageSimple_Chain(page3, page4)
-    wx.adv.WizardPageSimple_Chain(page4, page5)
-
-    wizard.FitToPage(page2)
-    # print dir(wizard)
-    if wizard.RunWizard(page2):
-        iprint("Success")

@@ -19,59 +19,11 @@ os.environ["NUMBA_CACHE_DIR"] = os.path.join(config_path, "numba_cache")
 
 
 def start_interactive(args):
-    """
-    Start genx in interactive mode (with the gui)
+    """Start the PySide6 desktop application."""
+    from .gui.qt_main import run_desktop
 
-    :param args: command line arguments evaluated with argparse.
-    """
-    debug("enter start_interactive")
     activate_excepthook()
-    # Check if single instance is running
-    from .gui.single_instance import SingleInstanceClient
-    sc = SingleInstanceClient()
-    if sc.is_server_running():
-        if args.infile:
-            sc.send_message([args.infile])
-        else:
-            sc.send_message([])
-        sys.exit(0)
-    # Fix blurry text on Windows 10
-    import ctypes
-
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(True)
-    except:
-        pass
-
-    from .gui import main_window
-
-    if args.infile != "":
-        debug("start GUI setup with file to load")
-        filename = os.path.abspath(args.infile)
-        # if getattr(sys, 'frozen', False):
-        # make sure the path is set to the program executable in a frozen binary
-        # this fixes unnecessary re-compiles of numba functions on Windows
-        #    os.chdir(os.path.dirname(os.path.abspath(sys.executable)))
-        #    debug(f'changed curdir to {os.path.abspath(os.path.curdir)}')
-    else:
-        filename = None
-    debug("start GUI setup")
-    if args.debug:
-        debug("initialize wx Inspection App")
-        from wx.lib.mixins.inspection import InspectionMixin
-
-        class InspApp(main_window.GenxApp, InspectionMixin):
-            def OnInit(self):
-                # Initialize the inspection tool.
-                self.Init()
-                return main_window.GenxApp.OnInit(self)
-
-        app = InspApp(filename=filename, dpi_overwrite=args.dpi_overwrite)
-    else:
-        app = main_window.GenxApp(filename=filename, dpi_overwrite=args.dpi_overwrite)
-    debug("setup complete, start WX MainLoop")
-    app.MainLoop()
-    debug("leave start_interactive")
+    run_desktop(args.infile, config_path)
 
 
 def create_simulated_data(args):

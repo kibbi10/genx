@@ -9,8 +9,6 @@ import socket
 import threading
 from typing import Callable, List
 
-import wx
-
 
 class SingleInstanceServer(threading.Thread):
     """
@@ -28,9 +26,11 @@ class SingleInstanceServer(threading.Thread):
         host: str = "127.0.0.1",
         port: int = 37983,
         timeout: float = 0.5,
+        dispatch=None,
     ) -> None:
         super().__init__(name="GenXSingleInstanceServer", daemon=True)
         self.on_message = on_message
+        self.dispatch = dispatch
         self.host = host
         self.port = port
         self.timeout = timeout
@@ -95,7 +95,12 @@ class SingleInstanceServer(threading.Thread):
             return
 
         if self.on_message is not None:
-            wx.CallAfter(self.on_message, messages)
+            if self.dispatch is None:
+                import wx
+
+                wx.CallAfter(self.on_message, messages)
+            else:
+                self.dispatch(self.on_message, messages)
 
         self._send_line(conn, self._RESPONSE_ACK)
 

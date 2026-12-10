@@ -10,3 +10,5 @@ recursive-include genx/profiles *
 recursive-include genx/models/databases *
 recursive-include genx/core/orso_io *
 recursive-include genx/plugins/add_ons/help_modules/slddb/element_table/nabs_geant4 *.npz
+recursive-include genx/gui/reflectivity_icons *.png
+recursive-include genx/gui/parameter_icons *.png

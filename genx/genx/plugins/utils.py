@@ -11,10 +11,14 @@ import sys
 
 from logging import error, info, warning
 
-try:
-    import wx
-except ImportError:
-    wx = None
+def _dialog_backend(frame):
+    qt = sys.modules.get("PySide6.QtWidgets")
+    if qt is not None and isinstance(frame, qt.QWidget):
+        return qt, None
+    wx = sys.modules.get("wx")
+    if wx is not None and wx.GetApp() is not None:
+        return None, wx
+    return None, None
 
 # ==============================================================================
 
@@ -118,6 +122,10 @@ class PluginHandler:
 # ==============================================================================
 # Utility Dialog functions..
 def ShowInfoDialog(frame, message, title="Information"):
+    qt, wx = _dialog_backend(frame)
+    if qt is not None:
+        qt.QMessageBox.information(frame, title, message)
+        return
     if wx is None:
         print(message)
         return
@@ -130,6 +138,10 @@ def ShowInfoDialog(frame, message, title="Information"):
 
 
 def ShowWarningDialog(frame, message, title="Warning"):
+    qt, wx = _dialog_backend(frame)
+    if qt is not None:
+        qt.QMessageBox.warning(frame, title, message)
+        return
     if wx is None:
         print(message)
         return
@@ -142,6 +154,10 @@ def ShowWarningDialog(frame, message, title="Warning"):
 
 
 def ShowErrorDialog(frame, message, title="ERROR"):
+    qt, wx = _dialog_backend(frame)
+    if qt is not None:
+        qt.QMessageBox.critical(frame, title, message)
+        return
     if wx is None:
         print(message)
         return
@@ -154,6 +170,9 @@ def ShowErrorDialog(frame, message, title="ERROR"):
 
 
 def ShowQuestionDialog(frame, message, title="Question"):
+    qt, wx = _dialog_backend(frame)
+    if qt is not None:
+        return qt.QMessageBox.question(frame, title, message) == qt.QMessageBox.StandardButton.Yes
     if wx is None:
         result = input(message + " [y/n]").strip().lower() in ["y", "yes"]
         return result

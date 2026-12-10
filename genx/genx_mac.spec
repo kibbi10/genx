@@ -15,8 +15,6 @@ genx_modules = [
     if path.name != '__init__.py'
 ]
 
-genx_modules += ['genx.gui.plotpanel', 'genx.gui.plotpanel_wx']
-
 libomp_path = glob("/usr/local/Cellar/libomp/*/lib/libomp.dylib")[0]
 
 a = Analysis([str(spec_dir / 'scripts/genx_mac')],
@@ -32,14 +30,14 @@ a = Analysis([str(spec_dir / 'scripts/genx_mac')],
                  'vtk', 'vtkmodules', 'vtkmodules.all', 'vtkmodules.util.colors',
                  'vtkmodules.util', 'vtkmodules.util.numpy_support',
                  'docutils.parsers.null', 'genx.plugins.add_ons.LayerGraphics',
-                 'genx.gui.plotpanel', 'genx.gui.plotpanel_wx',
+                 'genx.gui.qt_main', 'matplotlib.backends.backend_qtagg',
                  ] + collect_submodules('h5py',
                      filter=lambda name: not name.startswith('h5py.tests')
                   ) + collect_submodules('docutils.parsers'),
              hookspath=[],
-             hooksconfig={"matplotlib": {"backends": "WxAgg"}},
+             hooksconfig={"matplotlib": {"backends": "QtAgg"}},
              runtime_hooks=[],
-             excludes=[],
+             excludes=['wx', 'PyQt5', 'PyQt6', 'PySide2'],
              win_no_prefer_redirects=False,
              win_private_assemblies=False,
              cipher=block_cipher,
@@ -47,7 +45,7 @@ a = Analysis([str(spec_dir / 'scripts/genx_mac')],
 # Fail early if analysis did not see the application entry point and GUI.
 # Copying source as data below does not collect its third-party dependencies.
 analysed_modules = {module[0] for module in a.pure}
-for required in ('genx.run', 'genx.gui.main_window'):
+for required in ('genx.run', 'genx.gui.qt_main'):
     if required not in analysed_modules:
         raise RuntimeError(f"PyInstaller failed to analyse {required}; check pathex and the build environment")
 
