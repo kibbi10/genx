@@ -91,7 +91,7 @@ class FAPlotPanel(wx.Panel):
     def GetZoom(self):
         return self.plot.GetZoom()
 
-    def Plot(self, event=None):
+    def Plot(self, event=None, *, data=None):
         """Plot(self) --> None
 
         Plotting the sample Sample.
@@ -101,7 +101,8 @@ class FAPlotPanel(wx.Panel):
         while len(self.plot.ax.lines) > 0:
             self.plot.ax.lines[0].remove()
         i = 0
-        data = self.plugin.GetModel().get_data()
+        if data is None:
+            data = self.plugin.GetModel().get_data()
 
         d = linspace(10.0, 2500.0, 250)
         # New style sim function with one sld for each simulation
@@ -212,4 +213,8 @@ class Plugin(framework.Template):
 
         Updates stuff during fitting
         """
-        wx.CallAfter(self.FA_plot.Plot())
+        if getattr(event, "desc", "") == "Fitting update":
+            if event.update_fit:
+                wx.CallAfter(self.FA_plot.Plot, data=event.data)
+        else:
+            wx.CallAfter(self.FA_plot.Plot)

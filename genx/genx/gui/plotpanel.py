@@ -775,12 +775,21 @@ class PlotPanel(wx.Panel, Configurable):
         # self.Bind(wx.EVT_MENU, OnAutoScale, id=autoscaleID)
         return menu
 
-    def flush_plot(self):
+    def flush_plot(self, deferred=False):
+        if deferred:
+            size = tuple(self.canvas.GetClientSize())
+            if size == getattr(self, "_last_fit_layout_size", None):
+                self.canvas.draw_idle()
+                return
+            self._last_fit_layout_size = size
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             self.figure.tight_layout(h_pad=0)
-        self.canvas.draw()
-        self.Refresh()
+        if deferred:
+            self.canvas.draw_idle()
+        else:
+            self.canvas.draw()
+            self.Refresh()
 
     def update(self, data):
         pass
@@ -1311,7 +1320,7 @@ class DataPlotPanel(PlotPanel):
             ]
         # Force an update of the plot
         self.autoscale_error_ax()
-        self.flush_plot()
+        self.flush_plot(deferred=True)
 
     def plot_data_sim(self, data: DataList):
         if not self.ax:
@@ -1581,11 +1590,7 @@ class ErrorPlotPanel(PlotPanel):
 
         self.ax.set_xlabel("Iteration")
         self.ax.set_ylabel("FOM")
-        try:
-            self.figure.tight_layout(h_pad=0)
-        except:
-            pass
-        self.flush_plot()
+        self.flush_plot(deferred=True)
 
     @skips_event
     def OnSolverPlotEvent(self, event):
@@ -1637,8 +1642,7 @@ class ParsPlotPanel(PlotPanel):
 
         self.ax.set_xlabel("Parameter Index (only fittable)")
         self.ax.set_ylabel("Relative value in min/max range")
-        self.figure.tight_layout(h_pad=0)
-        self.flush_plot()
+        self.flush_plot(deferred=True)
 
     @skips_event
     def OnSolverParameterEvent(self, event):

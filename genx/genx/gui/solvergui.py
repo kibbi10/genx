@@ -6,10 +6,11 @@ as some input from dialog boxes.
 
 import time
 
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import dataclass, replace
 from logging import debug
-from threading import Event, Thread
-from typing import TYPE_CHECKING, Union
+from threading import Lock
+from typing import TYPE_CHECKING
 
 import numpy as np
 import wx.lib.newevent
@@ -17,6 +18,7 @@ import wx.lib.newevent
 from .. import diffev, fom_funcs, levenberg_marquardt, model_control
 from ..core.colors import COLOR_CYCLES
 from ..core.custom_logging import iprint
+from ..data import DataList
 from ..model_actions import ModelAction, ModelInfluence
 from ..plugins.utils import ShowInfoDialog
 from ..remote import optimizer as remote_optimizer
@@ -110,66 +112,116 @@ class GuiCallbacks(GenxOptimizerCallback):
         wx.QueueEvent(self.parent, evt)
 
 
-class DelayedCallbacks(Thread, GuiCallbacks):
-    last_text: Union[list, None] = None
-    last_param: Union[SolverParameterInfo, None] = None
-    last_update: Union[SolverUpdateInfo, None] = None
-    last_endet: Union[SolverResultInfo, None] = None
-    min_time = 0.5
-    last_iter: float = 0.0
-    wait_lock: Event
-    stop_thread: Event
+class DelayedCallbacks(GuiCallbacks):
+    """Publish the newest fit display state at the configured GUI refresh interval."""
 
     def __init__(self, parent: wx.Window):
-        GuiCallbacks.__init__(self, parent)
+        super().__init__(parent)
         self.echo = False
-        Thread.__init__(self, daemon=True, name="GenxDelayedCallbacks")
-        self.wait_lock = Event()
-        self.stop_thread = Event()
+        self.min_time = 0.5
+        self._lock = Lock()
+        self._pending = {}
+        self._events = []
+        self._curves = None
+        self._scheduled = False
+        self._closed = False
+        self._timer = None
+        self._last_flush = 0.0
 
-    def run(self):
-        self.last_iter = time.time()
-        self.stop_thread.clear()
-        while not self.stop_thread.is_set():
-            # main loop for checking for updates and sending GUI events
-            time.sleep(max(0.0, (self.last_iter - time.time() + self.min_time)))
-            if self.last_text:
-                GuiCallbacks.text_output(self, self.last_text)
-                self.last_text = None
-            if self.last_param:
-                GuiCallbacks.parameter_output(self, self.last_param)
-                self.last_param = None
-            if self.last_update:
-                GuiCallbacks.plot_output(self, self.last_update)
-                self.last_update = None
-            if self.last_endet:
-                GuiCallbacks.fitting_ended(self, self.last_endet)
-                self.last_endet = None
-            self.last_iter = time.time()
-            self.wait_lock.clear()
-            self.wait_lock.wait()
+    def _schedule_locked(self):
+        if not self._scheduled:
+            self._scheduled = True
+            wx.CallAfter(self._schedule_flush)
+
+    def _schedule_flush(self):
+        if self._closed:
+            return
+        delay = self.min_time - (time.monotonic() - self._last_flush)
+        if delay > 0:
+            self._timer = wx.CallLater(max(1, round(delay * 1000)), self._flush)
+        else:
+            self._flush()
+
+    def _flush(self):
+        self._timer = None
+        with self._lock:
+            if self._closed:
+                return
+            pending, self._pending = self._pending, {}
+            events, self._events = self._events, []
+            self._scheduled = False
+        self._last_flush = time.monotonic()
+        if "text" in pending:
+            super().text_output(pending["text"])
+        if "parameters" in pending:
+            super().parameter_output(pending["parameters"])
+        if "plot" in pending:
+            super().plot_output(pending["plot"])
+        for result in events:
+            if result is None:
+                super().autosave()
+            else:
+                super().fitting_ended(result)
 
     def exit(self):
-        self.stop_thread.set()
-        self.wait_lock.set()
-        self.join(timeout=1.0)
+        with self._lock:
+            self._closed = True
+            self._pending.clear()
+            self._events.clear()
+            self._curves = None
+        if self._timer is not None:
+            self._timer.Stop()
+            self._timer = None
+
+    def _publish(self, key, value):
+        with self._lock:
+            if not self._closed:
+                self._pending[key] = value
+                self._schedule_locked()
 
     def text_output(self, text):
         debug(f"User Info: {text}", stacklevel=3)
-        self.last_text = text
-        self.wait_lock.set()
+        self._publish("text", text)
 
-    def fitting_ended(self, result_data):
-        self.last_endet = result_data
-        self.wait_lock.set()
+    def parameter_output(self, param_info: SolverParameterInfo):
+        self._publish("parameters", param_info)
 
-    def parameter_output(self, param_info):
-        self.last_param = param_info
-        self.wait_lock.set()
+    def plot_output(self, update_data: SolverUpdateInfo):
+        # Take the plotting snapshot on the producing thread, before the solver
+        # can update these arrays again. Reuse the last curves for progress-only updates.
+        snapshot = None
+        if update_data.new_best or self._curves is None:
+            datasets = []
+            for dataset in update_data.data:
+                display = copy(dataset)
+                for name in ("x", "y", "error", "y_sim", "y_fom"):
+                    setattr(display, name, copy(getattr(dataset, name)))
+                datasets.append(display)
+            snapshot = DataList(datasets)
+        with self._lock:
+            if self._closed:
+                return
+            if snapshot is not None:
+                self._curves = snapshot
+            previous = self._pending.get("plot")
+            self._pending["plot"] = replace(
+                update_data, data=self._curves,
+                new_best=update_data.new_best or (previous is not None and previous.new_best),
+            )
+            self._schedule_locked()
 
-    def plot_output(self, update_data):
-        self.last_update = update_data
-        self.wait_lock.set()
+    def fitting_ended(self, result_data: SolverResultInfo):
+        with self._lock:
+            if not self._closed:
+                self._curves = None
+                self._events.append(result_data)
+                self._schedule_locked()
+
+    def autosave(self):
+        with self._lock:
+            if not self._closed:
+                self._events.append(None)
+                self._schedule_locked()
 
 
 @dataclass
@@ -206,7 +258,6 @@ class ModelControlGUI(wx.EvtHandler):
 
         self.controller = model_control.ModelController(self.solvers["Differential Evolution"])
         self.callback_controller = DelayedCallbacks(parent)
-        self.callback_controller.start()
         self.controller.set_callbacks(self.callback_controller)
         self.controller.set_action_callback(self.OnActionCallback)
         self.parent.Bind(EVT_FITTING_ENDED, self.OnFittingEnded)

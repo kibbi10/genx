@@ -1844,6 +1844,7 @@ class GenxMainWindow(wx.Frame, conf_mod.Configurable):
             self.single_instance_server.stop()
             self.single_instance_server = None
 
+        self.model_control.callback_controller.exit()
         self.Destroy()
 
     def eh_mb_copy_graph(self, event):

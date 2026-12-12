@@ -47,7 +47,7 @@ class SAPlotPanel(wx.Panel):
     def GetZoom(self):
         return self.plot.GetZoom()
 
-    def Plot(self):
+    def Plot(self, *, data=None):
         """Plot(self) --> None
 
         Plotting the sample Sample.
@@ -57,7 +57,8 @@ class SAPlotPanel(wx.Panel):
         while len(self.plot.ax.lines) > 0:
             self.plot.ax.lines[0].remove()
         i = 0
-        data = self.plugin.GetModel().get_data()
+        if data is None:
+            data = self.plugin.GetModel().get_data()
         sld_units = []
 
         # New style sim function with one sld for each simulation
@@ -160,4 +161,8 @@ class Plugin(framework.Template):
 
         Updates stuff during fitting
         """
-        wx.CallAfter(self.SA_plot.Plot())
+        if getattr(event, "desc", "") == "Fitting update":
+            if event.update_fit:
+                wx.CallAfter(self.SA_plot.Plot, data=event.data)
+        else:
+            wx.CallAfter(self.SA_plot.Plot)
