@@ -20,6 +20,7 @@ from ..model_actions import NoOp
 from ..model_control import ModelController
 from ..solver_basis import GenxOptimizerCallback
 from .qt_commands import DesktopCommands
+from .qt_diagnostics import install_qt_diagnostics, open_error_dialog, report_error
 from .qt_materials import MaterialsPanel
 from .qt_menus import create_menus
 from .qt_plugins import Plugins
@@ -435,8 +436,9 @@ class MainWindow(QMainWindow, DesktopCommands):
             self.batch.refresh()
 
     def show_error(self, error):
+        report_error(error)
         self.statusBar().showMessage("Operation failed")
-        QMessageBox.critical(self, "GenX", str(error))
+        open_error_dialog(self, "GenX", error)
 
     def sync_script(self):
         self.controller.set_model_script(self.script.toPlainText())
@@ -505,6 +507,7 @@ class MainWindow(QMainWindow, DesktopCommands):
         prompt = QMessageBox(self)
         prompt.setOption(QMessageBox.Option.DontUseNativeDialog)
         if result.error_message:
+            report_error(result.error_message)
             prompt.setWindowTitle("GenX")
             prompt.setIcon(QMessageBox.Icon.Critical)
             prompt.setText(result.error_message)
@@ -1116,6 +1119,7 @@ class DesktopApplication(QApplication):
 
 
 def run_desktop(filename, config_path):
+    install_qt_diagnostics()
     client = SingleInstanceClient()
     if client.is_server_running() and client.send_message([str(Path(filename).absolute())] if filename else []):
         return 0

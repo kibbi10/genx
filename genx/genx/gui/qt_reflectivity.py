@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from ..model import Model
 from ..plugins.add_ons.help_modules.reflectivity_utils import SampleBuilder, avail_models
+from .qt_diagnostics import report_error
 
 
 def new_script(parent, number_of_datasets):
@@ -183,6 +184,7 @@ def edit_sample(parent, script, handler, material=None):
             for value in values.values():
                 ast.parse(value, mode="eval")
         except SyntaxError as error:
+            report_error(error)
             QMessageBox.warning(dialog, "Invalid Expression", error.msg)
             return
         if any(values[key] != fields[key][0] for key in values):

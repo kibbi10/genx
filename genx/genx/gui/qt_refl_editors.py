@@ -1,6 +1,7 @@
 """Layer, sample and instrument parameter forms."""
 from dataclasses import dataclass
 from numbers import Number
+from operator import index
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..models.lib.base import AltStrEnum
+from .qt_diagnostics import open_error_dialog, report_error
 
 
 @dataclass
@@ -84,7 +86,9 @@ class ComponentForm(QWidget):
             control.setCurrentText(str(value))
         else:
             control = QLineEdit(expression)
-            if isinstance(value, Number):
+            if name == "respoints":
+                control.setToolTip("Positive integer. Set in the instrument script.")
+            elif isinstance(value, Number):
                 fit = QToolButton()
                 fit.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
                 menu = QMenu(fit)
@@ -124,9 +128,19 @@ class ComponentForm(QWidget):
                 if self.evaluate(text) != getattr(self.component, field.name):
                     script[field.name] = text
                 continue
-            if text == field.original and state == field.state:
+            unchanged = text == field.original and state == field.state
+            if unchanged and field.name != "respoints":
                 continue
             value = self.evaluate(text)
+            if field.name == "respoints":
+                try:
+                    count = index(value) if not isinstance(value, bool) else 0
+                except TypeError:
+                    count = 0
+                if count < 1:
+                    raise ValueError("Resolution points (respoints) must be a positive integer, such as 5.")
+                if unchanged:
+                    continue
             if state == 3:
                 raise ValueError(f"Choose a fit state for {field.name} before changing its value.")
             if field.fit is not None and not isinstance(value, Number):
@@ -175,7 +189,8 @@ class ComponentDialog(QDialog):
         try:
             self.result_values = self.form.changes()
         except Exception as error:
-            QMessageBox.warning(self, self.windowTitle(), str(error))
+            report_error(error)
+            open_error_dialog(self, self.windowTitle(), error, QMessageBox.Icon.Warning)
             return
         super().accept()
 
@@ -258,7 +273,8 @@ class InstrumentDialog(QDialog):
                 form = self.tabs.widget(index)
                 result.append((self.tabs.tabText(index), self.source_names[form], form.component, *form.changes()))
         except Exception as error:
-            QMessageBox.warning(self, self.windowTitle(), str(error))
+            report_error(error)
+            open_error_dialog(self, self.windowTitle(), error, QMessageBox.Icon.Warning)
             return
         self.result_values = result
         super().accept()
@@ -312,7 +328,8 @@ class ParameterExpressionDialog(QDialog):
         try:
             self.model.eval_in_model(expression)
         except Exception as error:
-            QMessageBox.warning(self, self.windowTitle(), str(error))
+            report_error(error)
+            open_error_dialog(self, self.windowTitle(), error, QMessageBox.Icon.Warning)
             return
         self.result_value = expression
         super().accept()
@@ -360,7 +377,8 @@ class CustomParametersDialog(QDialog):
         try:
             self.model.eval_in_model(source)
         except Exception as error:
-            QMessageBox.warning(self, self.windowTitle(), str(error))
+            report_error(error)
+            open_error_dialog(self, self.windowTitle(), error, QMessageBox.Icon.Warning)
             return
         self.list.addItem(source)
         for entry in (self.name, self.value, self.sigma):
@@ -439,7 +457,8 @@ class SimulationDialog(QDialog):
             for expression in args:
                 ast.parse(expression, mode="eval")
         except SyntaxError as error:
-            QMessageBox.warning(self, self.windowTitle(), error.msg)
+            report_error(error)
+            open_error_dialog(self, self.windowTitle(), error.msg, QMessageBox.Icon.Warning)
             return
         self.result_values = self.function.currentText(), args, self.instrument.currentText()
         super().accept()
