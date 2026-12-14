@@ -2,14 +2,15 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from importlib import import_module
+from math import isfinite
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Lock
 
-from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QHeaderView, QInputDialog, QMainWindow, QMessageBox, QPlainTextEdit,
+    QApplication, QFileDialog, QHeaderView, QInputDialog, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
     QHBoxLayout, QMenu, QSplitter, QTabWidget, QTableView, QToolBar, QVBoxLayout, QWidget,
 )
 
@@ -74,10 +75,14 @@ class FitCallbacks(GenxOptimizerCallback):
         return latest
 
     def text_output(self, text):
+        # Preserve the last progress message even if the solver posts its
+        # completion message before the next display refresh.
+        if "Speed:" in text and ("Generation:" in text or "Iteration:" in text):
+            self.publish("fit_status", text)
         self.publish("status", text)
 
     def plot_output(self, update_data):
-        self.publish("fit_progress", (update_data.fom_log, update_data.fom_value))
+        self.publish("fit_progress", (update_data.fom_log, update_data.fom_name, update_data.fom_value))
         if update_data.new_best:
             self.publish("fit_curves", (data_series(update_data.data), residual_series(update_data.data)))
 
@@ -171,6 +176,11 @@ class MainWindow(QMainWindow, DesktopCommands):
         self.refresh_signal.instance_message.connect(self.receive_instance_message, Qt.ConnectionType.QueuedConnection)
         if self.settings.value("single_instance", False, type=bool):
             self.set_single_instance(True)
+        self.fit_status = QLabel()
+        self.fit_status.setObjectName("fitStatistics")
+        self.fit_status.setContentsMargins(8, 0, 8, 0)
+        self.statusBar().addPermanentWidget(self.fit_status)
+        self.fit_status.hide()
         self.reload_views()
         self.statusBar().showMessage("Ready")
 
@@ -179,6 +189,7 @@ class MainWindow(QMainWindow, DesktopCommands):
         self.parameter_table.horizontalHeader().setStretchLastSection(True)
         self.parameter_table.setColumnWidth(0, 230)
         self.dataset_toolbar = QToolBar()
+        self.dataset_toolbar.setIconSize(QSize(18, 18))
         dataset_panel = QWidget()
         layout = QVBoxLayout(dataset_panel)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -317,8 +328,50 @@ class MainWindow(QMainWindow, DesktopCommands):
         dirty = not self.controller.saved or self.script.document().isModified()
         self.setWindowTitle(f"{Path(path).name if path else 'Untitled'}{' *' if dirty else ''} · GenX")
 
+    def update_toolbar_optimizer(self):
+        optimizer = type(self.controller.optimizer).__name__
+        name = next((name for name, (_, cls) in SOLVERS.items() if cls == optimizer), optimizer)
+        self.toolbar_optimizer.setText(name)
+
+    def update_toolbar_fom(self, name, value):
+        if value is None:
+            display = "—"
+        elif not isfinite(value):
+            display = str(value)
+        else:
+            mantissa, exponent = f"{value:.2e}".split("e")
+            display = f"{mantissa}e{int(exponent):+d}"
+        self.toolbar_fom.setText(f"FOM: {name} {display}")
+
+    def reset_fit_status(self):
+        self.fit_status.hide()
+        self.fit_statistics_text = ""
+        self.fit_fom_text = ""
+        self.fit_population = None
+
+    def update_fit_status(self, updates):
+        if progress := updates.get("fit_status"):
+            self.fit_statistics_text = progress + " eval/s"
+        if "fit_progress" in updates:
+            _, name, value = updates["fit_progress"]
+            if value is not None:
+                self.fit_fom_text = f"FOM: {name} {value:.5g}"
+        if "parameters" in updates:
+            population = updates["parameters"].population
+            self.fit_population = len(population) if population is not None else None
+        status = self.fit_statistics_text or self.fit_fom_text
+        parts = [status] if status else []
+        if self.fit_population:
+            parts.append(f"Population: {self.fit_population}")
+        if parts:
+            self.fit_status.setText("  |  ".join(parts))
+            self.fit_status.show()
+
     def reload_views(self):
+        self.reset_fit_status()
         self.close_external_editor()
+        self.update_toolbar_optimizer()
+        self.update_toolbar_fom(self.controller.get_fom_name(), None)
         self.auto_sim_timer.stop()
         self.script.setPlainText(self.controller.get_model_script())
         self.script.document().setModified(False)
@@ -372,15 +425,17 @@ class MainWindow(QMainWindow, DesktopCommands):
             self.update_enabled()
         updates = self.callbacks.take_latest()
         if "status" in updates:
-            self.statusBar().showMessage(updates["status"])
+            status = updates["status"]
+            self.statusBar().showMessage("Fitting…" if status == updates.get("fit_status") else status)
+        if self.fitting or "fit_status" in updates:
+            self.update_fit_status(updates)
         if "fit_curves" in updates:
             self.fit_curves, self.fit_residuals = updates["fit_curves"]
             self.plot_dirty |= self.plots.currentWidget() is self.data_plot
         if "fit_progress" in updates:
-            log, value = updates["fit_progress"]
+            log, name, value = updates["fit_progress"]
+            self.update_toolbar_fom(name, value)
             self.fom_curves = {"fom": (log[:, 0], log[:, 1], {})} if getattr(log, "ndim", 0) == 2 else {}
-            if value is not None:
-                self.statusBar().showMessage(f"FOM {value:.5g}")
             self.plot_dirty |= self.plots.currentWidget() is self.fom_plot
         if "parameters" in updates and self.fitting:
             info = updates["parameters"]
@@ -464,9 +519,11 @@ class MainWindow(QMainWindow, DesktopCommands):
         self.sld_plot.update_lines(self.sld_curves)
         self.queue_plot()
         value = self.controller.get_fom()
+        self.update_toolbar_fom(self.controller.get_fom_name(), value)
         self.statusBar().showMessage("Simulation complete" if value is None else f"FOM {value:.5g}")
 
     def start_fit(self, operation):
+        self.reset_fit_status()
         self.sync_script()
         self.fitting = True
         data = self.controller.get_data()
@@ -719,6 +776,7 @@ class MainWindow(QMainWindow, DesktopCommands):
             self.fom_curves = {}
             self.queue_plot()
             self.update_title()
+        self.update_toolbar_optimizer()
         self.statusBar().showMessage(f"Optimizer: {name}")
 
     def optimizer_settings(self):

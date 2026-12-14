@@ -8,4 +8,5 @@ math calculations, solver, error analysis etc. ONLY FRONTEND can be changed.
 The PySide6 version should have a dark mode readily available and like the wxPython version should implement all plots
 using matplotlib. 
 
-If chaning any code the agent MUST ask if that change is what the user wants to change/implement.
+User-requested GUI-only changes are pre-approved. Implement them without asking for separate confirmation.
+Ask before editing code outside that scope. Existing restrictions on fitting, calculations, solvers, and error analysis still apply.

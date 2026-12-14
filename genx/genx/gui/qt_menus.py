@@ -1,8 +1,9 @@
 """Desktop menu organization shared with the legacy GenX workflow."""
 
-from PySide6.QtGui import QActionGroup, QKeySequence
-from PySide6.QtWidgets import QStyle
-from PySide6.QtGui import QPalette
+from pathlib import Path
+
+from PySide6.QtGui import QActionGroup, QIcon, QKeySequence, QPalette
+from PySide6.QtWidgets import QLabel, QSizePolicy, QStyle, QWidget
 
 from ..core.colors import COLOR_CYCLES
 from .qt_parameter_toolbar import create_parameter_tools
@@ -167,5 +168,35 @@ def create_menus(window):
     toolbar.addSeparator()
     toolbar.addActions((simulate, start, window.stop_action, resume, optimizer, analyze))
     action(toolbar, "Select Optimizer", window.select_optimizer)
+
+    height = toolbar.sizeHint().height()
+    icons = Path(__file__).with_name("toolbar_icons")
+    for item, icon in (
+        (new, "new"), (open_model, "open"), (save, "save"), (simulate, "simulate"),
+        (start, "start_fit"), (window.stop_action, "stop_fit"), (resume, "restart_fit"),
+        (analyze, "calc_error_bar"),
+    ):
+        item.setIcon(QIcon(str(icons / f"{icon}.png")))
+        item.setIconVisibleInMenu(False)
+    toolbar.setIconSize(window.dataset_toolbar.iconSize())
+    spacer = QWidget()
+    spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    toolbar.addWidget(spacer)
+    window.toolbar_optimizer = QLabel()
+    window.toolbar_optimizer.setObjectName("toolbarOptimizer")
+    toolbar.addWidget(window.toolbar_optimizer)
+    window.toolbar_fom = QLabel()
+    window.toolbar_fom.setObjectName("toolbarFom")
+    window.toolbar_fom.setContentsMargins(10, 0, 8, 0)
+    toolbar.addWidget(window.toolbar_fom)
+    toolbar.setMinimumHeight(height)
+    window.update_toolbar_optimizer()
+
+    arrow_icons = Path(__file__).with_name("parameter_icons")
+    for item, icon, tooltip in ((raise_, "move_up", "Move data set up"),
+                                (lower, "move_down", "Move data set down")):
+        item.setIcon(QIcon(str(arrow_icons / f"{icon}.png")))
+        item.setIconVisibleInMenu(False)
+        item.setToolTip(tooltip)
     window.dataset_toolbar.addActions((add_data, import_data, raise_, lower, delete_data, calculations, markers))
     create_parameter_tools(window, slider)

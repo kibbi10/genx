@@ -106,6 +106,7 @@ class ReflectivityTab(QWidget):
         super().__init__()
         self.window = window
         self.tools = QToolBar()
+        self.tools.setIconSize(window.dataset_toolbar.iconSize())
         self.list = QListWidget()
         self.list.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         layout = QVBoxLayout(self)
@@ -187,7 +188,10 @@ class SampleTab(ReflectivityTab):
             return
         entries = self.window.controller.get_parameters().get_data()
         for label, kind, text in rows:
-            item = QListWidgetItem(text)
+            # The rich-text widget renders the row. Keep accessible text
+            # separate so Qt's default item delegate doesn't paint it again.
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, text)
             item.setData(Qt.ItemDataRole.UserRole, label)
             item.setData(Qt.ItemDataRole.UserRole + 1, kind)
             self.list.addItem(item)

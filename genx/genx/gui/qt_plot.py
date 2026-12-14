@@ -9,11 +9,12 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 class Plot(QWidget):
     def __init__(self, xlabel, ylabel, legend=False, residuals=False):
         super().__init__()
-        self.figure = Figure(layout="none")
-        self.figure.subplots_adjust(left=0.16, bottom=0.13, right=0.96, top=0.96)
+        self.figure = Figure(layout="tight")
+        self.figure.get_layout_engine().set(pad=0.6)
         self.residual_axes = None
         if residuals:
-            grid = self.figure.add_gridspec(2, 1, height_ratios=(3, 1), hspace=0)
+            self.figure.get_layout_engine().set(h_pad=0)
+            grid = self.figure.add_gridspec(2, 1, height_ratios=(3, 1))
             self.axes = self.figure.add_subplot(grid[0])
             self.residual_axes = self.figure.add_subplot(grid[1], sharex=self.axes)
             self.axes.tick_params(axis="x", labelbottom=False)
